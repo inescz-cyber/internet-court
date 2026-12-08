@@ -29,6 +29,18 @@
  *   GENLAYER_KEYSTORE_PASSWORD_FILE (default ~/.config/genlayer-bountyjudge/password)
  *   ARBITRUM_SEPOLIA_RPC        (default https://sepolia-rollup.arbitrum.io/rpc)
  *
+ * IMPORTANT (v3, steward fix 2026-12-06): the contract only accepts
+ * appeal_bounty / resolve_appeal calls from the authorized relay address,
+ * which is the DEPLOYER at deployment (owner == relay == deployer). This
+ * relay MUST therefore sign GenLayer writes with the deployer keystore
+ * (~/.genlayer/keystores/bountyjudge-deployer.json) — the same identity
+ * that deployed the contract. If the relay key ever changes, the owner
+ * must call set_relay(newRelayAddress) on the contract first.
+ * v3 also binds the ruling to the recorded dispute: resolve_appeal takes
+ * the Kleros dispute id as well as the ruling, and the contract reverts
+ * unless it matches the dispute id recorded by appeal_bounty. cmdResolve
+ * below passes the dispute id it read the ruling from (kId).
+ *
  * The relay key needs ~0.01 testnet ETH on Arbitrum Sepolia (faucet).
  * Never put a mainnet key or a seed phrase here. Testnet only.
  */
@@ -219,8 +231,10 @@ async function cmdResolve(bountyId) {
   const ruling = Number(d[2]);
   const label = ruling === 1 ? "refund poster" : ruling === 2 ? "pay hunter" : "refuse (GenLayer verdict stands)";
   console.log(`Kleros ruling for dispute ${kId}: ${ruling} (${label})`);
-  console.log(`Executing on GenLayer (resolve_appeal ${bountyId} ${ruling}) ...`);
-  const w = await genlayerWrite("resolve_appeal", bountyId, String(ruling));
+  // v3: the ruling is bound to the recorded dispute — pass the dispute
+  // id so the contract can verify it matches appeal_bounty’s record.
+  console.log(`Executing on GenLayer (resolve_appeal ${bountyId} ${kId} ${ruling}) ...`);
+  const w = await genlayerWrite("resolve_appeal", bountyId, kId.toString(), String(ruling));
   console.log("GenLayer tx:", w.txHash);
   console.log("Done. Verify with: node relay.js status " + bountyId);
 }
